@@ -132,3 +132,12 @@ input, select, textarea {
 @media (max-width: 760px) {
   .vpn-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }
+.vpn-settings, .vpn-traffic { margin-top: 16px; }
+.vpn-settings summary { cursor: pointer; font-weight: 650; }
+.vpn-inbounds form { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 8px; margin-top: 10px; }
+.vpn-traffic h4 { margin: 0; }
+.vpn-traffic-note { font-size: 13px; }
+.vpn-table-wrap { overflow-x: auto; margin-top: 8px; }
+.vpn-table-wrap table { width: 100%; text-align: left; border-collapse: collapse; font-size: 13px; }
+.vpn-table-wrap td, .vpn-table-wrap th { padding: 6px; border-bottom: 1px solid var(--line); }
+.vpn-table-wrap td:nth-child(2) { white-space: nowrap; }

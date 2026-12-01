@@ -12,7 +12,7 @@ jobs:
   diagnose:
     if: ${{ vars.VPS_HOST != '' && vars.VPS_KNOWN_HOSTS != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     env:
       VPS_HOST: ${{ vars.VPS_HOST }}
       VPS_USER: ${{ vars.VPS_USER || 'root' }}
@@ -31,12 +31,28 @@ jobs:
           trap 'rm -rf -- "$ssh_dir"' EXIT
           printf '%s\n' "$VPS_SSH_KEY" > "$ssh_dir/key"
           printf '%s\n' "$VPS_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          curl -fsSL "https://codeload.github.com/$GITHUB_REPOSITORY/tar.gz/$GITHUB_SHA" -o "$ssh_dir/release.tar.gz"
+          mkdir "$ssh_dir/release"
+          tar -xzf "$ssh_dir/release.tar.gz" -C "$ssh_dir/release" --strip-components=1
+          tar -C "$ssh_dir/release" -czf - server.cjs vpn.py public |
+            ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+              -i "$ssh_dir/key" "$VPS_USER@$VPS_HOST" 'set -eu
+                cd /opt/vps-controller
+                tar -xzf -
+                docker compose -p vps-controller up -d --build --no-deps controller'
+          panel=https://78-17-44-196.sslip.io:10443
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 3 --max-time 8 "$panel/vpn" -o "$ssh_dir/page"
+          grep -q 'vpn-traffic' "$ssh_dir/page"
+          printf '{"action":"list"}\n' |
+            ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+              -i "$ssh_dir/key" "$VPS_USER@$VPS_HOST" 'python3 /opt/vps-controller/vpn.py' |
+            jq -e '[.instances[] | select(.unit == "xray.service") | {unit, editable, inboundCount: (.inbounds | length), statsEnabled}] | first'
           ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
             -i "$ssh_dir/key" "$VPS_USER@$VPS_HOST" \
-            'systemctl list-units --type=service --all --no-pager --no-legend | grep -Ei "xray|x-ui|3x-ui|wireguard|wg-quick" || true
-             ps -eo comm= | grep -E "^(xray|xray-linux-amd64|x-ui|3x-ui)$" || true
-             command -v xray || true
-             for file in /usr/local/etc/xray/config.json /etc/xray/config.json /usr/local/x-ui/bin/config.json; do
-               if test -f "$file"; then printf "%s\n" "$file"; fi
-             done'
+            'cd /opt/vps-controller &&
+             docker compose -p vps-controller ps -a &&
+             docker compose -p vps-controller logs --tail=25 controller &&
+             docker compose -p vps-controller logs --tail=5 caddy'

@@ -59,26 +59,225 @@ def describe(unit):
             result["mode"] = "reality"
             result["port"] = inbound["port"]
             result["peers"] = [{"name": peer["email"]} for peer in inbound["settings"]["clients"]]
-    if protocol == "WireGuard" and MANAGED.fullmatch(name):
+    if protocol == "Xray":
+        describe_xray(unit, result)
+    if protocol == "WireGuard":
         config = CONFIG / f"{name}.conf"
-        if config.is_file() and config.read_text().startswith(MARKER):
-            result["managed"] = True
-            result["mode"] = "full" if "# Mode: full" in config.read_text() else "split"
-            result["peers"] = [
-                {"name": label, "address": address.split(",")[0]}
-                for label, address in re.findall(
-                    r"^# Client: ([^\n]+)\n\[Peer\]\nPublicKey = [^\n]+\nAllowedIPs = ([^\n]+)$",
-                    config.read_text(), re.M
-                )
-            ]
+        labels = {}
+        if config.is_file():
+            text = config.read_text()
+            result["editable"] = not config.is_symlink()
+            port = re.search(r"^ListenPort[ \t]*=[ \t]*(\d+)", text, re.M | re.I)
+            if port:
+                result["port"] = int(port[1])
+            if MANAGED.fullmatch(name) and text.startswith(MARKER):
+                result["managed"] = True
+                result["mode"] = "full" if "# Mode: full" in text else "split"
+                labels = {
+                    public: {"name": label, "address": address.split(",")[0]}
+                    for label, public, address in re.findall(
+                        r"^# Client: ([^\n]+)\n\[Peer\]\nPublicKey = ([^\n]+)\nAllowedIPs = ([^\n]+)$",
+                        text, re.M
+                    )
+                }
+                result["peers"] = list(labels.values())
+        if state == "active":
+            result["traffic"] = wireguard_traffic(name, labels)
     return result
 
 
-def atomic_write(path, contents):
+def xray_config(unit):
+    if re.fullmatch(r"xray@vps-controller-[0-9]{2}\.service", unit):
+        return XRAY / f"{unit.removesuffix('.service')}.json"
+    command = run("systemctl", "show", "-p", "ExecStart", "--value", unit, check=False).stdout
+    for candidate in ("/usr/local/etc/xray/config.json", "/etc/xray/config.json"):
+        if re.search(rf"(?:-config|-c)\s+{re.escape(candidate)}(?=\s|;|$)", command):
+            return Path(candidate)
+    return None
+
+
+def xray_inbounds(data):
+    return [(index, inbound) for index, inbound in enumerate(data.get("inbounds", []))
+            if inbound.get("protocol") in ("vless", "vmess", "trojan", "shadowsocks")
+            and type(inbound.get("port")) is int]
+
+
+def xray_stats_address(data):
+    api = data.get("api") or {}
+    if "StatsService" not in api.get("services", []):
+        return None
+    listen = api.get("listen", "")
+    if re.fullmatch(r"127\.0\.0\.1:\d{1,5}", listen):
+        return listen
+    for inbound in data.get("inbounds", []):
+        if inbound.get("listen") == "127.0.0.1" and inbound.get("tag") == api.get("tag") and type(inbound.get("port")) is int:
+            return f"127.0.0.1:{inbound['port']}"
+    return None
+
+
+def xray_traffic(address):
+    response = run(xray_binary(), "api", "statsquery", f"--server={address}", "-pattern", "user>>>", check=False)
+    if response.returncode:
+        return None
+    counters = {}
+    try:
+        records = json.loads(response.stdout).get("stat", [])
+    except (ValueError, AttributeError):
+        return None
+    for stat in records:
+        parts = stat["name"].split(">>>")
+        if len(parts) != 4 or parts[2] != "traffic" or parts[3] not in ("uplink", "downlink"):
+            continue
+        name = parts[1]
+        entry = counters.setdefault(name, {"id": name, "name": name, "rx": 0, "tx": 0})
+        entry["rx" if parts[3] == "uplink" else "tx"] = int(stat["value"])
+    return list(counters.values())
+
+
+def describe_xray(unit, result):
+    path = xray_config(unit)
+    if not path or path.is_symlink() or not path.is_file():
+        return
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return
+    result["inbounds"] = [{"id": index, "port": inbound["port"],
+                           "name": inbound.get("tag") or inbound["protocol"],
+                           "protocol": inbound["protocol"],
+                           "clients": len(inbound.get("settings", {}).get("clients", []))}
+                          for index, inbound in xray_inbounds(data)]
+    result["editable"] = bool(result["inbounds"])
+    address = xray_stats_address(data)
+    result["statsEnabled"] = bool(address)
+    if address and result["state"] == "active":
+        result["traffic"] = xray_traffic(address)
+
+
+def configure_xray(unit, request):
+    path = xray_config(unit)
+    if not path or path.is_symlink() or not path.is_file():
+        raise ValueError("Не удалось определить отдельный JSON-конфиг Xray.")
+    if request["action"] == "enable-stats":
+        return enable_xray_stats(unit, path)
+    data = json.loads(path.read_text())
+    inbound_id = request.get("inbound")
+    port = request.get("port")
+    if type(inbound_id) is not int or type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("Введите TCP- или UDP-порт от 1 до 65535.")
+    inbound = dict(xray_inbounds(data)).get(inbound_id)
+    if not inbound:
+        raise ValueError("Входящее подключение Xray не найдено.")
+    if inbound["port"] == port:
+        return {"instance": describe(unit)}
+    if any(item.get("port") == port for item in data["inbounds"]) or run("ss", "-H", "-ltun", f"sport = :{port}").stdout.strip():
+        raise ValueError("Этот порт уже занят.")
+    inbound["port"] = port
+    active = run("systemctl", "is-active", "--quiet", unit, check=False).returncode == 0
+    update_reality(path, data, unit, active)
+    return {"instance": describe(unit)}
+
+
+def enable_xray_stats(unit, path):
+    data = json.loads(path.read_text())
+    if not xray_inbounds(data):
+        raise ValueError("В конфиге нет поддерживаемых входящих подключений Xray.")
+    if data.get("api") and not xray_stats_address(data):
+        raise ValueError("У Xray уже настроен API. Подключите StatsService на 127.0.0.1 в этом конфиге.")
+    if not data.get("api"):
+        addresses = run("ss", "-H", "-ltn").stdout
+        used = {port for port in range(19085, 19105)
+                if re.search(rf":{port}(?=\s|$)", addresses)}
+        port = next((value for value in range(19085, 19105) if value not in used
+                     and all(item.get("port") != value for item in data["inbounds"])), None)
+        if port is None:
+            raise ValueError("Не найден свободный локальный порт для статистики Xray.")
+        tag = "vps-controller-stats"
+        data["api"] = {"tag": tag, "services": ["StatsService"]}
+        data["inbounds"].append({"tag": tag, "listen": "127.0.0.1", "port": port,
+                                 "protocol": "dokodemo-door", "settings": {"address": "127.0.0.1"}})
+        data.setdefault("routing", {}).setdefault("rules", []).insert(
+            0, {"type": "field", "inboundTag": [tag], "outboundTag": tag})
+    data.setdefault("stats", {})
+    levels = data.setdefault("policy", {}).setdefault("levels", {})
+    emails = {client.get("email") for _, inbound in xray_inbounds(data)
+              for client in inbound.get("settings", {}).get("clients", [])}
+    for index, inbound in xray_inbounds(data):
+        for number, client in enumerate(inbound.get("settings", {}).get("clients", [])):
+            policy = levels.setdefault(str(client.get("level", 0)), {})
+            policy.update(statsUserUplink=True, statsUserDownlink=True)
+            if not client.get("email"):
+                email = f"vpn-{index + 1}-{number + 1}"
+                while email in emails:
+                    email += "-client"
+                emails.add(email)
+                client["email"] = email
+    active = run("systemctl", "is-active", "--quiet", unit, check=False).returncode == 0
+    update_reality(path, data, unit, active)
+    return {"instance": describe(unit)}
+
+
+def wireguard_traffic(name, labels):
+    def read(field):
+        response = run("wg", "show", name, field, check=False)
+        if response.returncode:
+            return {}
+        return {parts[0]: parts[1:] for line in response.stdout.splitlines()
+                if len(parts := line.split("\t")) > 1}
+    handshakes = read("latest-handshakes")
+    allowed = read("allowed-ips")
+    peers = []
+    for key, counters in read("transfer").items():
+        if len(counters) != 2 or not all(counter.isdecimal() for counter in counters):
+            continue
+        last = handshakes.get(key, ["0"])[0]
+        peers.append({"id": key, "name": labels.get(key, {}).get("name", key[:10] + "…"),
+                      "address": ", ".join(allowed.get(key, [])),
+                      "rx": int(counters[0]), "tx": int(counters[1]),
+                      "lastHandshake": int(last) if last.isdecimal() else 0})
+    return peers
+
+
+def configure_wireguard(unit, port):
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("Введите UDP-порт от 1 до 65535.")
+    instance = describe(unit)
+    if not instance.get("editable"):
+        raise ValueError("Файл wg-quick для этой службы не найден.")
+    name = instance["name"]
+    path = CONFIG / f"{name}.conf"
+    original = path.read_text()
+    if instance.get("port") == port:
+        return {"instance": instance}
+    if run("ss", "-H", "-lun", f"sport = :{port}").stdout.strip():
+        raise ValueError("UDP-порт уже занят.")
+    sections = re.split(r"(?=^\s*\[Peer\]\s*$)", original, maxsplit=1, flags=re.M | re.I)
+    interface = sections[0]
+    if not re.search(r"^\s*\[Interface\]\s*$", interface, re.M | re.I):
+        raise ValueError("Секция Interface в конфигурации WireGuard не найдена.")
+    interface, count = re.subn(r"^[ \t]*ListenPort[ \t]*=.*$", f"ListenPort = {port}", interface, flags=re.M | re.I)
+    if not count:
+        interface = re.sub(r"^([ \t]*\[Interface\][ \t]*)$", rf"\1\nListenPort = {port}", interface,
+                           count=1, flags=re.M | re.I)
+    metadata = path.stat()
+    atomic_write(path, interface + "".join(sections[1:]), metadata)
+    try:
+        if instance["state"] == "active":
+            wg("set", name, "listen-port", str(port))
+    except (subprocess.SubprocessError, OSError):
+        atomic_write(path, original, metadata)
+        raise ValueError("Не удалось изменить UDP-порт WireGuard.")
+    return {"instance": describe(unit)}
+
+
+def atomic_write(path, contents, metadata=None):
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
         temp = Path(handle.name)
         try:
             handle.write(contents)
+            if metadata:
+                os.fchown(handle.fileno(), metadata.st_uid, metadata.st_gid)
+                os.fchmod(handle.fileno(), metadata.st_mode & 0o777)
             handle.close()
             temp.replace(path)
         finally:
@@ -335,17 +534,18 @@ def add_reality_peer(unit, label, endpoint):
 def update_reality(path, data, unit, active):
     binary = xray_binary()
     original = path.read_text()
-    atomic_write(path, json.dumps(data))
+    metadata = path.stat()
+    atomic_write(path, json.dumps(data), metadata)
     try:
         run(binary, "run", "-test", "-config", str(path))
         if active:
             run("systemctl", "restart", unit)
             run("systemctl", "is-active", "--quiet", unit)
     except (subprocess.SubprocessError, OSError):
-        atomic_write(path, original)
+        atomic_write(path, original, metadata)
         if active:
             run("systemctl", "restart", unit, check=False)
-        raise ValueError("Изменения профиля REALITY не применились.")
+        raise ValueError("Изменения Xray не применились. Предыдущий конфиг восстановлен.")
 
 
 def revoke_peer(unit, label):
@@ -394,6 +594,10 @@ def main(request):
         unit = request.get("unit")
         if not isinstance(unit, str) or unit not in instances():
             raise ValueError("VPN-служба не найдена.")
+        if action in ("configure", "enable-stats") and unit.startswith("xray"):
+            return configure_xray(unit, request)
+        if action == "configure" and unit.startswith("wg-quick@"):
+            return configure_wireguard(unit, request.get("port"))
         if action == "peer":
             if unit.startswith("xray@"):
                 return add_reality_peer(unit, request.get("name"), request["endpoint"])

@@ -178,6 +178,20 @@
     <article class="panel vpn-section">
       <div class="card-heading"><h3></h3><span class="status"></span></div>
       <div class="actions vpn-actions"></div>
+      <details class="vpn-settings" hidden>
+        <summary>Настройки подключения</summary>
+        <div class="vpn-inbounds"></div>
+      </details>
+      <section class="vpn-traffic" hidden>
+        <h4>Клиенты и трафик</h4>
+        <p class="vpn-traffic-note"></p>
+        <div class="vpn-table-wrap" hidden>
+          <table>
+            <thead><tr><th>Клиент</th><th>Активность</th><th>Принято / скорость</th><th>Отправлено / скорость</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
       <ul class="vpn-peers" hidden></ul>
       <form class="vpn-peer" hidden>
         <label>Название профиля<input name="name" maxlength="48" placeholder="Например, iPhone" required></label>

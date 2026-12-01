@@ -242,6 +242,8 @@ byId('remote-form').onsubmit = async event => {
 const vpnWorkspace = byId('vpn-workspace');
 let vpnServer;
 let vpnBusy = false;
+let vpnPolling = false;
+const trafficSamples = new Map();
 
 function vpnRequest(request) {
   return api('/api/servers/' + vpnServer.id + '/vpn', 'POST', request);
@@ -274,6 +276,7 @@ async function refreshVpn() {
     const row = byId('vpn-instance').content.cloneNode(true);
     const modes = { reality: 'VLESS + REALITY', full: 'весь трафик', split: 'доступ к VPS' };
     const mode = modes[instance.mode];
+    row.querySelector('.vpn-section').dataset.unit = instance.unit;
     row.querySelector('h3').textContent = [instance.protocol, mode, instance.name, instance.port].filter(Boolean).join(' · ');
     const badge = row.querySelector('.status');
     const active = instance.state === 'active';
@@ -294,6 +297,7 @@ async function refreshVpn() {
       };
       row.querySelector('.vpn-actions').append(button);
     }
+    renderVpnSettings(row, instance);
     if (instance.managed) {
       const peers = row.querySelector('.vpn-peers');
       peers.hidden = !instance.peers.length;
@@ -347,7 +351,119 @@ async function refreshVpn() {
     }
     return row;
   }));
+  renderVpnTraffic(instances);
 }
+
+function renderVpnSettings(row, instance) {
+  const panel = row.querySelector('.vpn-settings');
+  panel.hidden = !instance.editable;
+  const settings = row.querySelector('.vpn-inbounds');
+  if (instance.editable) {
+    const inbounds = instance.protocol === 'WireGuard'
+      ? [{ port: instance.port, name: 'UDP-порт' }]
+      : instance.inbounds;
+    for (const inbound of inbounds) {
+      const form = document.createElement('form');
+      const label = document.createElement('label');
+      label.textContent = inbound.name + (inbound.clients === undefined ? '' : ' · клиентов: ' + inbound.clients);
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = 1;
+      input.max = 65535;
+      input.required = true;
+      input.value = inbound.port || '';
+      label.append(input);
+      const save = document.createElement('button');
+      save.className = 'secondary';
+      save.textContent = 'Сохранить порт';
+      form.append(label, save);
+      form.onsubmit = event => {
+        event.preventDefault();
+        if (!confirm('Изменить порт? Устройства со старым адресом подключения потеряют доступ.')) return;
+        return vpnOperation(async () => {
+          await vpnRequest({ action: 'configure', unit: instance.unit, inbound: inbound.id, port: Number(input.value) });
+          await refreshVpn();
+          byId('vpn-info').textContent = 'Порт сохранён. Обновите адрес подключения в клиентах.';
+        });
+      };
+      settings.append(form);
+    }
+  }
+  if (instance.protocol === 'Xray' && instance.editable && !instance.statsEnabled) {
+    const enable = document.createElement('button');
+    enable.type = 'button';
+    enable.className = 'secondary';
+    enable.textContent = 'Включить учёт трафика';
+    enable.onclick = () => {
+      if (!confirm('Для включения учёта действующая служба Xray будет перезапущена. Продолжить?')) return;
+      return vpnOperation(async () => {
+        await vpnRequest({ action: 'enable-stats', unit: instance.unit });
+        await refreshVpn();
+      });
+    };
+    row.querySelector('.vpn-actions').append(enable);
+  }
+}
+
+function flowBytes(value) {
+  const factor = Math.min(4, Math.floor(Math.log(Math.max(1, value)) / Math.log(1024)));
+  return (value / 1024 ** factor).toLocaleString('ru-RU', { maximumFractionDigits: factor ? 1 : 0 })
+    + ' ' + ['Б', 'КиБ', 'МиБ', 'ГиБ', 'ТиБ'][factor];
+}
+
+function renderVpnTraffic(instances) {
+  const now = Date.now();
+  const byUnit = new Map(instances.map(instance => [instance.unit, instance]));
+  const next = new Map();
+  for (const row of byId('vpn-instances').children) {
+    const instance = byUnit.get(row.dataset.unit);
+    if (!instance) continue;
+    const block = row.querySelector('.vpn-traffic');
+    const note = row.querySelector('.vpn-traffic-note');
+    const table = row.querySelector('.vpn-table-wrap');
+    block.hidden = !(instance.protocol === 'WireGuard' || instance.statsEnabled);
+    const peers = instance.traffic || [];
+    table.hidden = peers.length === 0;
+    note.textContent = instance.state !== 'active' ? 'Служба остановлена.'
+      : !Array.isArray(instance.traffic) ? 'Счётчики недоступны.'
+      : peers.length === 0 ? 'Пока нет данных о трафике клиентов.' : 'Счётчики текущего запуска. Скорость обновляется каждые 10 секунд.';
+    table.querySelector('tbody').replaceChildren(...peers.map(peer => {
+      const key = instance.unit + '/' + peer.id;
+      const previous = trafficSamples.get(key);
+      const seconds = previous ? (now - previous.time) / 1000 : 0;
+      const rxRate = seconds > 0 ? Math.max(0, peer.rx - previous.rx) / seconds : null;
+      const txRate = seconds > 0 ? Math.max(0, peer.tx - previous.tx) / seconds : null;
+      const activity = peer.lastHandshake !== undefined
+        ? (peer.lastHandshake ? 'Рукопожатие ' + new Date(peer.lastHandshake * 1000).toLocaleTimeString() : 'Не было рукопожатия')
+        : !previous ? 'Ждём замер' : rxRate || txRate ? 'Есть трафик' : 'Нет нового трафика';
+      next.set(key, { time: now, rx: peer.rx, tx: peer.tx });
+      const measure = (value, rate) => flowBytes(value) + (rate === null ? '' : ' · ' + flowBytes(rate) + '/с');
+      const tr = document.createElement('tr');
+      for (const value of [peer.name, activity, measure(peer.rx, rxRate), measure(peer.tx, txRate)]) {
+        const cell = tr.insertCell();
+        cell.textContent = value;
+      }
+      return tr;
+    }));
+  }
+  trafficSamples.clear();
+  for (const [key, sample] of next) trafficSamples.set(key, sample);
+}
+
+async function pollVpnTraffic() {
+  if (!vpnServer || vpnBusy || vpnPolling || document.hidden || byId('vpn-page').hidden) return;
+  vpnPolling = true;
+  try {
+    const { instances } = await vpnRequest({ action: 'list' });
+    if (!vpnBusy) renderVpnTraffic(instances);
+  } catch (error) {
+    if (error.status === 401) dashboardError(error);
+  } finally {
+    vpnPolling = false;
+  }
+}
+
+if (onVpnPage) setInterval(pollVpnTraffic, 10000);
 
 function vpnUrl(id) {
   return '/vpn?' + new URLSearchParams({ server: id });
