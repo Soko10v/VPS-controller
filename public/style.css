@@ -104,3 +104,5 @@ input, select, textarea {
 .vpn-section p, #vpn-info, .vpn-peers { color: var(--muted); }
 .vpn-section p, .vpn-actions, .vpn-peer, #vpn-info { margin-top: 8px; }
 .vpn-actions, .card .actions { flex-wrap: wrap; }
+.top { flex-wrap: wrap; }
+#settings-success { color: var(--accent); }

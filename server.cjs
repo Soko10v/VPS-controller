@@ -27,9 +27,35 @@ function start({ directory, host = '127.0.0.1', port = 0, origin, password, loca
   const statuses = new Map();
   const running = new Set();
   const hash = value => crypto.createHash('sha256').update(value).digest();
-  const sessionKey = crypto.randomBytes(32);
+  let sessionKey = crypto.randomBytes(32);
   const localToken = crypto.randomBytes(32).toString('hex');
   let nextLogin = 0;
+  let nextPasswordChange = 0;
+  const passwordFile = path.join(directory, 'admin-password.json');
+  let passwordRecord = !local && fs.existsSync(passwordFile)
+    ? JSON.parse(fs.readFileSync(passwordFile, 'utf8'))
+    : null;
+
+  function passwordMatches(candidate) {
+    if (typeof candidate !== 'string' || candidate.length > 1024) return false;
+    if (!passwordRecord) return crypto.timingSafeEqual(hash(password), hash(candidate));
+    const { salt, digest } = passwordRecord;
+    return crypto.timingSafeEqual(crypto.scryptSync(candidate, salt, 64), Buffer.from(digest, 'hex'));
+  }
+
+  function savePassword(value) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const record = { salt, digest: crypto.scryptSync(value, salt, 64).toString('hex') };
+    const temporary = passwordFile + '.' + crypto.randomUUID();
+    try {
+      fs.writeFileSync(temporary, JSON.stringify(record), { flag: 'wx', mode: 0o600 });
+      fs.renameSync(temporary, passwordFile);
+    } finally {
+      fs.rmSync(temporary, { force: true });
+    }
+    passwordRecord = record;
+    sessionKey = crypto.randomBytes(32);
+  }
 
   function save(next) {
     const temp = dataFile + '.tmp';
@@ -81,6 +107,11 @@ function start({ directory, host = '127.0.0.1', port = 0, origin, password, loca
     const setCookie = (value, age) => res.setHeader('Set-Cookie',
       `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${local ? '' : '; Secure'}`);
 
+    function issueSession() {
+      const value = (Date.now() + SESSION_AGE) + '.' + crypto.randomBytes(16).toString('hex');
+      setCookie(value + '.' + signature(value), SESSION_AGE / 1000);
+    }
+
     if (local && req.headers.host !== new URL(origin).host) return reply(403, { error: 'Адрес не разрешён.' });
     if (local && route === '/bootstrap' && req.method === 'GET' &&
         crypto.timingSafeEqual(hash(url.searchParams.get('token') || ''), hash(localToken))) {
@@ -100,14 +131,27 @@ function start({ directory, host = '127.0.0.1', port = 0, origin, password, loca
       if (Date.now() < nextLogin) return reply(429, { error: 'Подождите секунду и попробуйте снова.' });
       nextLogin = Date.now() + 1000;
       const body = await readBody(req);
-      if (typeof body.password !== 'string' || !crypto.timingSafeEqual(hash(password), hash(body.password))) {
+      if (!passwordMatches(body.password)) {
         return reply(401, { error: 'Неверный пароль панели.' });
       }
-      const value = (Date.now() + SESSION_AGE) + '.' + crypto.randomBytes(16).toString('hex');
-      setCookie(value + '.' + signature(value), SESSION_AGE / 1000);
+      issueSession();
       return reply(200, {});
     }
     if (!authorized(cookie)) return reply(401, { error: 'Войдите в панель.' });
+    if (req.method === 'POST' && route === '/api/settings/password' && !local) {
+      const { currentPassword, newPassword } = await readBody(req);
+      if (!authorized(cookie)) return reply(401, { error: 'Войдите в панель.' });
+      if (typeof newPassword !== 'string' || newPassword.length < 16 || newPassword.length > 1024 ||
+          !newPassword.trim() || newPassword === currentPassword) {
+        return reply(400, { error: 'Введите новый пароль длиной от 16 до 1024 символов, отличный от текущего.' });
+      }
+      if (Date.now() < nextPasswordChange) return reply(429, { error: 'Подождите секунду и попробуйте снова.' });
+      nextPasswordChange = Date.now() + 1000;
+      if (!passwordMatches(currentPassword)) return reply(422, { error: 'Текущий пароль неверен.' });
+      savePassword(newPassword);
+      issueSession();
+      return reply(200, {});
+    }
     if (req.method === 'POST' && route === '/api/logout' && !local) {
       setCookie('', 0);
       return reply(200, {});

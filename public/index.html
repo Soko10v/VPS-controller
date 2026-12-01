@@ -13,6 +13,7 @@
     <div class="top-actions">
       <button id="remote" class="secondary" hidden>Открыть веб-панель</button>
       <span id="mode"></span>
+      <button id="settings" class="secondary" hidden>Настройки</button>
       <button id="logout" class="secondary" hidden>Выйти</button>
     </div>
   </header>
@@ -45,6 +46,20 @@
     <p id="boot-error" class="error" role="alert"></p>
   </main>
 
+  <dialog id="settings-dialog">
+    <form id="settings-form">
+      <div class="dialog-heading">
+        <h2>Смена пароля</h2>
+        <button type="button" class="secondary" id="settings-close" aria-label="Закрыть">×</button>
+      </div>
+      <label>Текущий пароль<input name="currentPassword" type="password" autocomplete="current-password" maxlength="1024" required></label>
+      <label>Новый пароль<input name="newPassword" type="password" autocomplete="new-password" minlength="16" maxlength="1024" required></label>
+      <label>Повторите новый пароль<input name="confirmPassword" type="password" autocomplete="new-password" minlength="16" maxlength="1024" required></label>
+      <p class="error" id="settings-error" role="alert"></p>
+      <p id="settings-success" role="status" hidden></p>
+      <button id="settings-save" class="primary">Сохранить пароль</button>
+    </form>
+  </dialog>
   <dialog id="add-dialog">
     <form id="add-form">
       <div class="dialog-heading">

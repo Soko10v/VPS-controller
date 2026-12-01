@@ -23,6 +23,7 @@ async function start() {
   byId('mode').textContent = local ? 'Локальная панель' : 'Веб-панель';
   byId('remote').hidden = !window.desktopController;
   byId('logout').hidden = local || !authorized;
+  byId('settings').hidden = local || !authorized;
   byId('login').hidden = authorized || local;
   byId('dashboard').hidden = !authorized;
   if (authorized) await load();
@@ -329,4 +330,45 @@ byId('vpn-create').onsubmit = event => {
     await refreshVpn();
     byId('vpn-info').textContent = 'WireGuard запущен. Добавьте профиль для устройства.';
   });
+};
+
+const settingsDialog = byId('settings-dialog');
+const settingsForm = byId('settings-form');
+const settingsSave = byId('settings-save');
+const settingsClose = byId('settings-close');
+const settingsSuccess = byId('settings-success');
+const settingsError = byId('settings-error');
+byId('settings').onclick = () => {
+  settingsError.textContent = '';
+  settingsSuccess.hidden = true;
+  settingsDialog.showModal();
+};
+settingsClose.onclick = () => settingsDialog.close();
+settingsDialog.onclose = () => settingsForm.reset();
+settingsDialog.oncancel = event => { if (settingsSave.disabled) event.preventDefault(); };
+settingsForm.onsubmit = async event => {
+  event.preventDefault();
+  const { currentPassword, newPassword, confirmPassword } = Object.fromEntries(new FormData(settingsForm));
+  settingsError.textContent = '';
+  settingsSuccess.hidden = true;
+  if (newPassword !== confirmPassword) {
+    settingsError.textContent = 'Новые пароли не совпадают.';
+    return;
+  }
+  settingsSave.disabled = true;
+  settingsClose.disabled = true;
+  try {
+    await api('/api/settings/password', 'POST', { currentPassword, newPassword });
+    settingsForm.reset();
+    settingsSuccess.textContent = 'Пароль изменён. Остальные сессии завершены.';
+    settingsSuccess.hidden = false;
+  } catch (error) {
+    if (error.status === 401) {
+      settingsDialog.close();
+      dashboardError(error);
+    } else settingsError.textContent = error.message;
+  } finally {
+    settingsSave.disabled = false;
+    settingsClose.disabled = false;
+  }
 };
