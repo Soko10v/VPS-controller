@@ -1,0 +1,25 @@
+services:
+  controller:
+    build: .
+    restart: unless-stopped
+    environment:
+      VPS_ORIGIN: "https://${VPS_DOMAIN:?Set VPS_DOMAIN in .env}"
+      VPS_ADMIN_PASSWORD: "${VPS_ADMIN_PASSWORD:?Set VPS_ADMIN_PASSWORD in .env}"
+    volumes:
+      - controller_data:/data
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      VPS_DOMAIN: "${VPS_DOMAIN:?Set VPS_DOMAIN in .env}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  controller_data:
+  caddy_data:
+  caddy_config:

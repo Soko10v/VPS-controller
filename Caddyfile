@@ -1,0 +1,3 @@
+{$VPS_DOMAIN} {
+  reverse_proxy controller:3100
+}

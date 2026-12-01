@@ -1,0 +1,27 @@
+{
+  "name": "vps-controller",
+  "version": "0.1.0",
+  "description": "Self-hosted VPS dashboard",
+  "author": "VPS Controller contributors",
+  "private": true,
+  "main": "desktop.cjs",
+  "scripts": {
+    "start": "electron .",
+    "web": "node web.cjs",
+    "dist": "electron-builder"
+  },
+  "dependencies": {
+    "ssh2": "^1.17.0"
+  },
+  "devDependencies": {
+    "electron": "^42.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "app.vpscontroller.desktop",
+    "productName": "VPS Controller",
+    "files": ["desktop.cjs", "preload.cjs", "server.cjs", "ssh.cjs", "public/**/*"],
+    "mac": { "target": "dmg" },
+    "win": { "target": "nsis" }
+  }
+}

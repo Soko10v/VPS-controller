@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VPS Controller</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true">▤</span> VPS Controller</div>
+    <div class="top-actions">
+      <button id="remote" class="secondary" hidden>Открыть веб-панель</button>
+      <span id="mode"></span>
+      <button id="logout" class="secondary" hidden>Выйти</button>
+    </div>
+  </header>
+  <main>
+    <section id="login" class="panel login" hidden>
+      <h1>Вход в панель</h1>
+      <form id="login-form">
+        <label>Пароль панели<input name="password" type="password" autocomplete="current-password" required></label>
+        <p id="login-error" class="error" role="alert"></p>
+        <button class="primary">Войти</button>
+      </form>
+    </section>
+    <section id="dashboard" hidden>
+      <div class="heading">
+        <div><h1>Серверы</h1><p id="count"></p></div>
+        <div class="actions">
+          <button id="refresh" class="secondary" disabled>Обновить</button>
+          <button id="add" class="primary">＋ Добавить VPS</button>
+        </div>
+      </div>
+      <p class="error" id="dashboard-error" role="alert"></p>
+      <div id="servers" class="grid"></div>
+      <div id="empty" class="panel empty" hidden>
+        <span class="empty-icon" aria-hidden="true">▤</span>
+        <h2>Добавьте первый сервер</h2>
+        <p>Укажите SSH-доступ к Linux VPS, чтобы проверить подключение и увидеть нагрузку.</p>
+        <button id="empty-add" class="secondary">Добавить VPS</button>
+      </div>
+    </section>
+    <p id="boot-error" class="error" role="alert"></p>
+  </main>
+
+  <dialog id="add-dialog">
+    <form id="add-form">
+      <div class="dialog-heading">
+        <h2>Добавить VPS</h2>
+        <button type="button" class="secondary" id="close" aria-label="Закрыть">×</button>
+      </div>
+      <label>Название<input name="name" maxlength="80" placeholder="Например, production" required></label>
+      <div class="columns">
+        <label>IP или имя хоста<input name="host" maxlength="253" placeholder="203.0.113.10" autocapitalize="none" spellcheck="false" required></label>
+        <label>Порт<input name="port" type="number" min="1" max="65535" value="22" required></label>
+      </div>
+      <label>Пользователь SSH<input name="username" maxlength="64" placeholder="ubuntu" autocomplete="username" autocapitalize="none" required></label>
+      <label>Тип доступа<select name="type"><option value="password">Пароль</option><option value="key">Приватный SSH-ключ</option></select></label>
+      <label id="password-field">Пароль SSH<input name="sshPassword" type="password" autocomplete="off" maxlength="32000" required></label>
+      <div id="key-fields" hidden>
+        <label>Приватный SSH-ключ<textarea name="key" rows="3" maxlength="32000" spellcheck="false" disabled></textarea></label>
+        <label>Или загрузите файл ключа<input name="keyFile" type="file" disabled></label>
+        <label>Парольная фраза<input name="passphrase" type="password" autocomplete="off" disabled></label>
+      </div>
+      <div id="trust" class="trust" hidden>
+        <p>Сверьте отпечаток с отпечатком SSH-ключа на VPS или в панели провайдера.</p>
+        <code id="fingerprint"></code>
+      </div>
+      <p class="error" id="add-error" role="alert"></p>
+      <button id="save" class="primary">Проверить подключение</button>
+    </form>
+  </dialog>
+  <dialog id="remote-dialog">
+    <form id="remote-form">
+      <div class="dialog-heading">
+        <h2>Открыть веб-панель</h2>
+        <button type="button" class="secondary" id="remote-close" aria-label="Закрыть">×</button>
+      </div>
+      <label>Адрес панели<input name="address" type="url" placeholder="https://controller.example.com" required></label>
+      <p id="remote-error" class="error" role="alert"></p>
+      <button class="primary">Открыть</button>
+    </form>
+  </dialog>
+  <template id="card">
+    <article class="panel card">
+      <div class="card-heading"><h2 class="name"></h2><span class="status"></span></div>
+      <p class="address"></p>
+      <div class="metrics">
+        <label>CPU <strong></strong><progress max="100"></progress></label>
+        <label>Память <strong></strong><progress max="100"></progress></label>
+        <label>Диск / <strong></strong><progress max="100"></progress></label>
+      </div>
+      <p class="checked"></p>
+      <div class="actions">
+        <button class="secondary check">Проверить</button>
+        <button class="danger remove">Удалить</button>
+      </div>
+    </article>
+  </template>
+</body>
+</html>

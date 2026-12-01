@@ -1,0 +1,65 @@
+name: Deploy VPS Controller
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vps-controller-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VPS_HOST: ${{ vars.VPS_HOST }}
+      VPS_USER: ${{ vars.VPS_USER || 'root' }}
+      VPS_DOMAIN: ${{ vars.VPS_DOMAIN }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ vars.VPS_KNOWN_HOSTS }}
+      VPS_ADMIN_PASSWORD: ${{ secrets.VPS_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy and check health
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $VPS_HOST =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ $VPS_USER =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ $VPS_DOMAIN =~ ^([A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z][A-Za-z0-9-]*$ ]]
+          [[ -n $VPS_SSH_KEY && -n $VPS_KNOWN_HOSTS ]]
+          [[ $VPS_ADMIN_PASSWORD =~ ^[0-9a-f]{48}$ ]]
+
+          deploy_tmp=$(mktemp -d)
+          ssh_options=(-o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$deploy_tmp/known_hosts"
+            -i "$deploy_tmp/key")
+          target="$VPS_USER@$VPS_HOST"
+          trap 'rm -rf -- "$deploy_tmp"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$deploy_tmp/key"
+          chmod 600 "$deploy_tmp/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$deploy_tmp/known_hosts"
+
+          remote_dir=$(ssh "${ssh_options[@]}" "$target" 'umask 077; docker compose version >&2 && mktemp -d /tmp/vps-controller.XXXXXXXX')
+          [[ $remote_dir =~ ^/tmp/vps-controller\.[A-Za-z0-9]+$ ]]
+          cleanup() {
+            ssh "${ssh_options[@]}" "$target" "rm -rf -- '$remote_dir'" </dev/null || true
+            rm -rf -- "$deploy_tmp"
+          }
+          trap cleanup EXIT
+
+          cp Dockerfile .dockerignore Caddyfile compose.yaml package.json package-lock.json \
+            server.cjs ssh.cjs web.cjs "$deploy_tmp"
+          cp -R public "$deploy_tmp"
+          printf 'VPS_DOMAIN=%s\nVPS_ADMIN_PASSWORD=%s\n' "$VPS_DOMAIN" "$VPS_ADMIN_PASSWORD" > "$deploy_tmp/.env"
+          chmod 600 "$deploy_tmp/.env"
+          tar --directory="$deploy_tmp" -czf - Dockerfile .dockerignore Caddyfile compose.yaml \
+            package.json package-lock.json server.cjs ssh.cjs web.cjs public .env |
+            ssh "${ssh_options[@]}" "$target" "umask 077; tar -xzf - -C '$remote_dir'"
+
+          ssh "${ssh_options[@]}" "$target" "umask 077; mkdir -p ~/vps-controller-deploy && \
+            cp -R '$remote_dir'/. ~/vps-controller-deploy/ && cd ~/vps-controller-deploy && \
+            docker compose -p vps-controller up -d --build" </dev/null
+          curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 5 \
+            --max-time 10 "https://$VPS_DOMAIN/api/session" | jq -e '.local == false and .authorized == false'
+          printf 'Web panel: https://%s\n' "$VPS_DOMAIN"
