@@ -125,12 +125,27 @@
     </div>
     <p id="vpn-error" class="error" role="alert"></p>
     <p id="vpn-info" role="status"></p>
+    <div id="vpn-issued" class="vpn-section" hidden>
+      <label for="vpn-uri">Ссылка VLESS для импорта в клиент</label>
+      <input id="vpn-uri" readonly spellcheck="false">
+      <button type="button" class="secondary" id="vpn-copy">Скопировать</button>
+    </div>
     <div id="vpn-instances"></div>
     <section class="vpn-section">
-      <h3>Новый WireGuard</h3>
-      <p>Туннель даёт доступ к VPS. Откройте выбранный UDP-порт в файрволе.</p>
+      <h3>Новый VPN-инстанс</h3>
+      <p id="vpn-create-help"></p>
       <form id="vpn-create">
-        <label>UDP-порт<input name="port" type="number" min="1024" max="65535" value="51820" required></label>
+        <label>Протокол
+          <select name="protocol" id="vpn-protocol">
+            <option value="reality">Xray VLESS + REALITY</option>
+            <option value="wireguard">WireGuard · весь трафик</option>
+            <option value="split">WireGuard · доступ к VPS</option>
+          </select>
+        </label>
+        <label id="vpn-target-field">Внешний HTTPS-сайт для REALITY
+          <input name="target" maxlength="253" placeholder="site.example.com" autocapitalize="none" spellcheck="false" required>
+        </label>
+        <label><span id="vpn-port-label">TCP-порт</span><input name="port" type="number" min="1024" max="65535" value="11443" required></label>
         <button class="primary">Создать инстанс</button>
       </form>
     </section>

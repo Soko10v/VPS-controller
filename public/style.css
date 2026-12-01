@@ -112,3 +112,6 @@ input, select, textarea {
 #terminal-screen { height: min(57dvh, 590px); padding: 8px; background: #0e151d; }
 #terminal-screen .terminal { height: 100%; }
 #terminal-keys { margin-top: 12px; flex-wrap: wrap; gap: 7px; }
+#vpn-copy { margin-top: 8px; }
+.vpn-peers { display: grid; gap: 5px; padding: 0; list-style: none; }
+.vpn-peers li { display: flex; justify-content: space-between; align-items: center; gap: 8px; overflow-wrap: anywhere; }

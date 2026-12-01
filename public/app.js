@@ -260,7 +260,9 @@ async function refreshVpn() {
   byId('vpn-info').textContent = instances.length ? '' : 'Службы Xray и WireGuard в systemd не найдены.';
   byId('vpn-instances').replaceChildren(...instances.map(instance => {
     const row = byId('vpn-instance').content.cloneNode(true);
-    row.querySelector('h3').textContent = instance.protocol + ' · ' + instance.name;
+    const modes = { reality: 'VLESS + REALITY', full: 'весь трафик', split: 'доступ к VPS' };
+    const mode = modes[instance.mode];
+    row.querySelector('h3').textContent = [instance.protocol, mode, instance.name, instance.port].filter(Boolean).join(' · ');
     const badge = row.querySelector('.status');
     const active = instance.state === 'active';
     badge.textContent = { active: 'Работает', inactive: 'Остановлен', failed: 'Ошибка', activating: 'Запускается', deactivating: 'Останавливается' }[instance.state] || 'Неизвестно';
@@ -285,16 +287,39 @@ async function refreshVpn() {
       peers.hidden = !instance.peers.length;
       for (const peer of instance.peers) {
         const item = document.createElement('li');
-        item.textContent = peer.name + ' · ' + peer.address;
+        const label = document.createElement('span');
+        label.textContent = [peer.name, peer.address].filter(Boolean).join(' · ');
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'secondary';
+        remove.textContent = 'Отозвать';
+        remove.onclick = () => {
+          if (!confirm('Отозвать доступ для «' + peer.name + '»?')) return;
+          return vpnOperation(async () => {
+            await vpnRequest({ action: 'revoke', unit: instance.unit, name: peer.name });
+            byId('vpn-issued').hidden = true;
+            byId('vpn-uri').value = '';
+            await refreshVpn();
+          });
+        };
+        item.append(label, remove);
         peers.append(item);
       }
       const form = row.querySelector('.vpn-peer');
       form.hidden = false;
+      form.querySelector('button').textContent = instance.mode === 'reality' ? 'Выдать ссылку VLESS' : 'Создать профиль .conf';
       form.onsubmit = event => {
         event.preventDefault();
         const name = form.elements.name.value.trim();
         return vpnOperation(async () => {
-          const { profile, filename } = await vpnRequest({ action: 'peer', unit: instance.unit, name });
+          const { profile, filename, uri } = await vpnRequest({ action: 'peer', unit: instance.unit, name });
+          byId('vpn-issued').hidden = !uri;
+          byId('vpn-uri').value = uri || '';
+          if (uri) {
+            await refreshVpn();
+            byId('vpn-info').textContent = 'Профиль готов. Скопируйте ссылку в VPN-клиент.';
+            return;
+          }
           const url = URL.createObjectURL(new Blob([profile], { type: 'application/octet-stream' }));
           const link = document.createElement('a');
           link.href = url;
@@ -317,19 +342,25 @@ function openVpn(server) {
   byId('vpn-title').textContent = 'VPN · ' + server.name;
   byId('vpn-info').textContent = 'Читаем список служб…';
   byId('vpn-instances').replaceChildren();
+  byId('vpn-issued').hidden = true;
+  byId('vpn-uri').value = '';
   vpnDialog.showModal();
   return vpnOperation(refreshVpn);
 }
 
 byId('vpn-close').onclick = () => vpnDialog.close();
+vpnDialog.onclose = () => {
+  byId('vpn-issued').hidden = true;
+  byId('vpn-uri').value = '';
+};
 vpnDialog.oncancel = event => { if (vpnBusy) event.preventDefault(); };
 byId('vpn-create').onsubmit = event => {
   event.preventDefault();
-  const port = Number(event.currentTarget.elements.port.value);
+  const { port, protocol, target } = Object.fromEntries(new FormData(event.currentTarget));
   return vpnOperation(async () => {
-    await vpnRequest({ action: 'create', port });
+    await vpnRequest({ action: 'create', port: Number(port), protocol, target });
     await refreshVpn();
-    byId('vpn-info').textContent = 'WireGuard запущен. Добавьте профиль для устройства.';
+    byId('vpn-info').textContent = 'Инстанс запущен. Добавьте профиль для устройства.';
   });
 };
 
@@ -371,5 +402,30 @@ settingsForm.onsubmit = async event => {
   } finally {
     settingsSave.disabled = false;
     settingsClose.disabled = false;
+  }
+};
+
+const vpnProtocol = byId('vpn-protocol');
+function updateVpnForm() {
+  const reality = vpnProtocol.value === 'reality';
+  const form = byId('vpn-create');
+  form.elements.target.disabled = !reality;
+  byId('vpn-target-field').hidden = !reality;
+  byId('vpn-port-label').textContent = reality ? 'TCP-порт' : 'UDP-порт';
+  form.elements.port.value = reality ? 11443 : 51820;
+  byId('vpn-create-help').textContent = reality
+    ? 'Укажите внешний сайт с HTTPS и TLS 1.3. Разрешите входящий TCP-порт.'
+    : 'Разрешите входящий UDP-порт на VPS.';
+}
+vpnProtocol.onchange = updateVpnForm;
+updateVpnForm();
+byId('vpn-copy').onclick = async () => {
+  const field = byId('vpn-uri');
+  try {
+    await navigator.clipboard.writeText(field.value);
+    byId('vpn-info').textContent = 'Ссылка скопирована.';
+  } catch {
+    field.focus();
+    field.select();
   }
 };

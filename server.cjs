@@ -192,12 +192,15 @@ function start({ directory, host = '127.0.0.1', port = 0, origin, password, loca
       return reply(200, {});
     }
     if (server && match[2] === '/vpn' && req.method === 'POST') {
-      const { action, port, unit, name } = await readBody(req);
-      if (!['list', 'create', 'peer', 'start', 'stop', 'restart'].includes(action)) {
+      const { action, port, unit, name, protocol, target } = await readBody(req);
+      if (!['list', 'create', 'peer', 'revoke', 'start', 'stop', 'restart'].includes(action)) {
         return reply(400, { error: 'Неизвестная VPN-операция.' });
       }
+      if (action === 'create' && protocol !== undefined && !['reality', 'wireguard', 'split'].includes(protocol)) {
+        return reply(400, { error: 'Неизвестный VPN-протокол.' });
+      }
       try {
-        return reply(200, await vpn(server, unseal(server.secret), { action, port, unit, name }));
+        return reply(200, await vpn(server, unseal(server.secret), { action, port, unit, name, protocol, target }));
       } catch (error) {
         return reply(422, sshError(error));
       }
