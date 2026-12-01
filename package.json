@@ -20,7 +20,7 @@
   "build": {
     "appId": "app.vpscontroller.desktop",
     "productName": "VPS Controller",
-    "files": ["desktop.cjs", "preload.cjs", "server.cjs", "ssh.cjs", "public/**/*"],
+    "files": ["desktop.cjs", "preload.cjs", "server.cjs", "ssh.cjs", "vpn.cjs", "vpn.py", "public/**/*"],
     "mac": { "target": "dmg" },
     "win": { "target": "nsis" }
   }

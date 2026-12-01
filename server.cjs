@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { metrics } = require('./ssh.cjs');
+const { manageVpn } = require('./vpn.cjs');
 
 const assets = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -11,7 +12,7 @@ const assets = {
 };
 const SESSION_AGE = 12 * 60 * 60 * 1000;
 
-function start({ directory, host = '127.0.0.1', port = 0, origin, password, local = false, connect = metrics }) {
+function start({ directory, host = '127.0.0.1', port = 0, origin, password, local = false, connect = metrics, vpn = manageVpn }) {
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   const keyFile = path.join(directory, 'storage.key');
   try {
@@ -126,14 +127,25 @@ function start({ directory, host = '127.0.0.1', port = 0, origin, password, loca
         return reply(422, sshError(error));
       }
     }
-    const match = route.match(/^\/api\/servers\/([a-f0-9-]+)(\/metrics)?$/);
+    const match = route.match(/^\/api\/servers\/([a-f0-9-]+)(\/metrics|\/vpn)?$/);
     const server = match && servers.find(item => item.id === match[1]);
     if (server && req.method === 'DELETE' && !match[2]) {
       save(servers.filter(item => item.id !== server.id));
       statuses.delete(server.id);
       return reply(200, {});
     }
-    if (server && req.method === 'POST' && match[2]) {
+    if (server && match[2] === '/vpn' && req.method === 'POST') {
+      const { action, port, unit, name } = await readBody(req);
+      if (!['list', 'create', 'peer', 'start', 'stop', 'restart'].includes(action)) {
+        return reply(400, { error: 'Неизвестная VPN-операция.' });
+      }
+      try {
+        return reply(200, await vpn(server, unseal(server.secret), { action, port, unit, name }));
+      } catch (error) {
+        return reply(422, sshError(error));
+      }
+    }
+    if (server && req.method === 'POST' && match[2] === '/metrics') {
       if (running.has(server.id)) return reply(409, { error: 'Проверка уже запущена.' });
       running.add(server.id);
       try {

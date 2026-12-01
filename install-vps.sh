@@ -42,7 +42,7 @@ if [[ -f .env ]] && ! grep -Fxq "VPS_DOMAIN=$domain" .env; then
   printf 'Existing configuration uses a different domain. Check %s/.env.\n' "$install_dir" >&2
   exit 1
 fi
-cp -- "$work"/{compose.yaml,Caddyfile,Dockerfile,.dockerignore,package.json,package-lock.json,server.cjs,ssh.cjs,web.cjs} .
+cp -- "$work"/{compose.yaml,Caddyfile,Dockerfile,.dockerignore,package.json,package-lock.json,server.cjs,ssh.cjs,vpn.cjs,vpn.py,web.cjs} .
 cp -R -- "$work/public" .
 if [[ ! -f .env ]]; then
   password=$(openssl rand -hex 24)

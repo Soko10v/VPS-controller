@@ -83,6 +83,34 @@
       <button class="primary">Открыть</button>
     </form>
   </dialog>
+  <dialog id="vpn-dialog">
+    <div class="dialog-heading">
+      <h2 id="vpn-title">VPN</h2>
+      <button type="button" class="secondary" id="vpn-close" aria-label="Закрыть">×</button>
+    </div>
+    <p id="vpn-error" class="error" role="alert"></p>
+    <p id="vpn-info" role="status"></p>
+    <div id="vpn-instances"></div>
+    <section class="vpn-section">
+      <h3>Новый WireGuard</h3>
+      <p>Туннель даёт доступ к VPS. Откройте выбранный UDP-порт в файрволе.</p>
+      <form id="vpn-create">
+        <label>UDP-порт<input name="port" type="number" min="1024" max="65535" value="51820" required></label>
+        <button class="primary">Создать инстанс</button>
+      </form>
+    </section>
+  </dialog>
+  <template id="vpn-instance">
+    <article class="vpn-section">
+      <div class="card-heading"><h3></h3><span class="status"></span></div>
+      <div class="actions vpn-actions"></div>
+      <ul class="vpn-peers" hidden></ul>
+      <form class="vpn-peer" hidden>
+        <label>Название профиля<input name="name" maxlength="48" placeholder="Например, iPhone" required></label>
+        <button class="secondary">Создать профиль .conf</button>
+      </form>
+    </article>
+  </template>
   <template id="card">
     <article class="panel card">
       <div class="card-heading"><h2 class="name"></h2><span class="status"></span></div>
@@ -95,6 +123,7 @@
       <p class="checked"></p>
       <div class="actions">
         <button class="secondary check">Проверить</button>
+        <button class="secondary vpn">VPN</button>
         <button class="danger remove">Удалить</button>
       </div>
     </article>

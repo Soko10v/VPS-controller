@@ -14,13 +14,13 @@ awk '/^MemTotal:/ { total=$2 } /^MemAvailable:/ { available=$2 } END { if(total)
 df -P / | awk 'NR==2 { sub(/%/, "", $5); print $5 }'
 `;
 
-function metrics(server, credentials) {
+function execute(server, credentials, command, { input, limit = 4096, timeoutMs = 12000 } = {}) {
   const { Client } = require('ssh2');
   return new Promise((resolve, reject) => {
     const client = new Client();
     let fingerprint;
     let settled = false;
-    const timeout = setTimeout(() => finish(new Error('SSH-проверка заняла слишком много времени.')), 12000);
+    const timeout = setTimeout(() => finish(new Error('Операция SSH заняла слишком много времени.')), timeoutMs);
 
     function finish(error, result) {
       if (settled) return;
@@ -32,24 +32,21 @@ function metrics(server, credentials) {
     }
 
     client.on('error', () => finish(new Error('Не удалось подключиться по SSH. Проверьте адрес и доступ.')));
-    client.on('close', () => finish(new Error('SSH-соединение закрылось до получения метрик.')));
+    client.on('close', () => finish(new Error('SSH-соединение закрылось до получения ответа.')));
     client.on('ready', () => {
-      client.exec(METRICS, (error, stream) => {
-        if (error) return finish(new Error('Сервер отклонил запрос метрик.'));
-        let output = '';
-        stream.on('error', () => finish(new Error('Не удалось прочитать метрики.')));
+      client.exec(command, (error, stream) => {
+        if (error) return finish(new Error('Сервер отклонил команду SSH.'));
+        const output = [];
+        let size = 0;
+        stream.on('error', () => finish(new Error('Не удалось получить ответ SSH.')));
         stream.stderr.resume();
         stream.on('data', chunk => {
-          output += chunk.toString();
-          if (output.length > 4096) finish(new Error('Слишком большой ответ SSH.'));
+          size += chunk.length;
+          if (size > limit) return finish(new Error('Слишком большой ответ SSH.'));
+          output.push(chunk);
         });
-        stream.on('close', code => {
-          const values = output.trim().split(/\s+/).map(Number);
-          if (code !== 0 || values.length !== 3 || values.some(value => !Number.isInteger(value) || value < 0 || value > 100)) {
-            return finish(new Error('Не удалось прочитать метрики Linux.'));
-          }
-          finish(null, { cpu: values[0], memory: values[1], disk: values[2], checkedAt: new Date().toISOString() });
-        });
+        stream.on('close', code => finish(null, { code, output: Buffer.concat(output).toString('utf8') }));
+        stream.end(input);
       });
     });
 
@@ -75,4 +72,13 @@ function metrics(server, credentials) {
   });
 }
 
-module.exports = { metrics };
+async function metrics(server, credentials) {
+  const { code, output } = await execute(server, credentials, METRICS);
+  const values = output.trim().split(/\s+/).map(Number);
+  if (code !== 0 || values.length !== 3 || values.some(value => !Number.isInteger(value) || value < 0 || value > 100)) {
+    throw new Error('Не удалось прочитать метрики Linux.');
+  }
+  return { cpu: values[0], memory: values[1], disk: values[2], checkedAt: new Date().toISOString() };
+}
+
+module.exports = { metrics, execute };

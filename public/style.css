@@ -98,3 +98,9 @@ input, select, textarea {
   main { margin-top: 25px; }
   .top-actions { font-size: 12px; }
 }
+
+.vpn-section { margin: 14px 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
+.vpn-section h3 { margin: 0; font-size: 15px; }
+.vpn-section p, #vpn-info, .vpn-peers { color: var(--muted); }
+.vpn-section p, .vpn-actions, .vpn-peer, #vpn-info { margin-top: 8px; }
+.vpn-actions, .card .actions { flex-wrap: wrap; }

@@ -55,6 +55,7 @@ function render() {
     const check = card.querySelector('.check');
     check.disabled = checking.has(server.id);
     check.onclick = () => checkServers([server.id]);
+    card.querySelector('.vpn').onclick = () => openVpn(server);
     card.querySelector('.remove').onclick = async () => {
       if (!confirm('Удалить «' + server.name + '» из панели?')) return;
       try {
@@ -228,3 +229,104 @@ byId('remote-form').onsubmit = async event => {
 };
 
 start().catch(error => { byId('boot-error').textContent = error.message; });
+
+const vpnDialog = byId('vpn-dialog');
+let vpnServer;
+let vpnBusy = false;
+
+function vpnRequest(request) {
+  return api('/api/servers/' + vpnServer.id + '/vpn', 'POST', request);
+}
+
+async function vpnOperation(operation) {
+  if (vpnBusy) return;
+  vpnBusy = true;
+  byId('vpn-error').textContent = '';
+  vpnDialog.inert = true;
+  try {
+    await operation();
+  } catch (error) {
+    byId('vpn-error').textContent = error.message;
+  } finally {
+    vpnDialog.inert = false;
+    vpnBusy = false;
+  }
+}
+
+async function refreshVpn() {
+  const { instances } = await vpnRequest({ action: 'list' });
+  byId('vpn-info').textContent = instances.length ? '' : 'Службы Xray и WireGuard в systemd не найдены.';
+  byId('vpn-instances').replaceChildren(...instances.map(instance => {
+    const row = byId('vpn-instance').content.cloneNode(true);
+    row.querySelector('h3').textContent = instance.protocol + ' · ' + instance.name;
+    const badge = row.querySelector('.status');
+    const active = instance.state === 'active';
+    badge.textContent = { active: 'Работает', inactive: 'Остановлен', failed: 'Ошибка', activating: 'Запускается', deactivating: 'Останавливается' }[instance.state] || 'Неизвестно';
+    badge.classList.toggle('online', active);
+    const actions = active ? [['stop', 'Остановить'], ['restart', 'Перезапустить']] : [['start', 'Запустить']];
+    for (const [action, title] of actions) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary';
+      button.textContent = title;
+      button.onclick = () => {
+        if (action !== 'start' && !confirm(title + ' ' + instance.name + '? Текущие VPN-соединения прервутся.')) return;
+        return vpnOperation(async () => {
+          await vpnRequest({ action, unit: instance.unit });
+          await refreshVpn();
+        });
+      };
+      row.querySelector('.vpn-actions').append(button);
+    }
+    if (instance.managed) {
+      const peers = row.querySelector('.vpn-peers');
+      peers.hidden = !instance.peers.length;
+      for (const peer of instance.peers) {
+        const item = document.createElement('li');
+        item.textContent = peer.name + ' · ' + peer.address;
+        peers.append(item);
+      }
+      const form = row.querySelector('.vpn-peer');
+      form.hidden = false;
+      form.onsubmit = event => {
+        event.preventDefault();
+        const name = form.elements.name.value.trim();
+        return vpnOperation(async () => {
+          const { profile, filename } = await vpnRequest({ action: 'peer', unit: instance.unit, name });
+          const url = URL.createObjectURL(new Blob([profile], { type: 'application/octet-stream' }));
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = filename;
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 30000);
+          await refreshVpn();
+          byId('vpn-info').textContent = 'Профиль создан. Импортируйте скачанный .conf в WireGuard.';
+        });
+      };
+    }
+    return row;
+  }));
+}
+
+function openVpn(server) {
+  vpnServer = server;
+  byId('vpn-title').textContent = 'VPN · ' + server.name;
+  byId('vpn-info').textContent = 'Читаем список служб…';
+  byId('vpn-instances').replaceChildren();
+  vpnDialog.showModal();
+  return vpnOperation(refreshVpn);
+}
+
+byId('vpn-close').onclick = () => vpnDialog.close();
+vpnDialog.oncancel = event => { if (vpnBusy) event.preventDefault(); };
+byId('vpn-create').onsubmit = event => {
+  event.preventDefault();
+  const port = Number(event.currentTarget.elements.port.value);
+  return vpnOperation(async () => {
+    await vpnRequest({ action: 'create', port });
+    await refreshVpn();
+    byId('vpn-info').textContent = 'WireGuard запущен. Добавьте профиль для устройства.';
+  });
+};

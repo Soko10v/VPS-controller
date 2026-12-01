@@ -12,7 +12,7 @@ jobs:
   diagnose:
     if: ${{ vars.VPS_HOST != '' && vars.VPS_KNOWN_HOSTS != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 12
     env:
       VPS_HOST: ${{ vars.VPS_HOST }}
       VPS_USER: ${{ vars.VPS_USER || 'root' }}
@@ -31,6 +31,23 @@ jobs:
           trap 'rm -rf -- "$ssh_dir"' EXIT
           printf '%s\n' "$VPS_SSH_KEY" > "$ssh_dir/key"
           printf '%s\n' "$VPS_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          curl -fsSL "https://codeload.github.com/$GITHUB_REPOSITORY/tar.gz/$GITHUB_SHA" -o "$ssh_dir/release.tar.gz"
+          mkdir "$ssh_dir/release"
+          tar -xzf "$ssh_dir/release.tar.gz" -C "$ssh_dir/release" --strip-components=1
+          tar -C "$ssh_dir/release" -czf - Dockerfile server.cjs ssh.cjs vpn.cjs vpn.py public |
+            ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+              -i "$ssh_dir/key" "$VPS_USER@$VPS_HOST" 'set -eu
+                cd /opt/vps-controller
+                tar -xzf -
+                if ! command -v wg >/dev/null; then
+                  apt-get update -qq
+                  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wireguard-tools
+                fi
+                docker compose -p vps-controller up -d --build --no-deps controller'
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 3 --max-time 8 \
+            https://78-17-44-196.sslip.io:10443/api/session | jq -e '.local == false and .authorized == false'
+          curl -fsS https://78-17-44-196.sslip.io:10443/ | grep -q 'vpn-dialog'
           ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
             -i "$ssh_dir/key" "$VPS_USER@$VPS_HOST" \
