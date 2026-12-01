@@ -11,7 +11,10 @@
     "dist": "electron-builder"
   },
   "dependencies": {
-    "ssh2": "^1.17.0"
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "ssh2": "^1.17.0",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "electron": "^42.0.0",
@@ -20,8 +23,20 @@
   "build": {
     "appId": "app.vpscontroller.desktop",
     "productName": "VPS Controller",
-    "files": ["desktop.cjs", "preload.cjs", "server.cjs", "ssh.cjs", "vpn.cjs", "vpn.py", "public/**/*"],
-    "mac": { "target": "dmg" },
-    "win": { "target": "nsis" }
+    "files": [
+      "desktop.cjs",
+      "preload.cjs",
+      "server.cjs",
+      "ssh.cjs",
+      "vpn.cjs",
+      "vpn.py",
+      "public/**/*"
+    ],
+    "mac": {
+      "target": "dmg"
+    },
+    "win": {
+      "target": "nsis"
+    }
   }
 }

@@ -56,6 +56,7 @@ function render() {
     const check = card.querySelector('.check');
     check.disabled = checking.has(server.id);
     check.onclick = () => checkServers([server.id]);
+    card.querySelector('.ssh-terminal').onclick = () => openTerminal(server);
     card.querySelector('.vpn').onclick = () => openVpn(server);
     card.querySelector('.remove').onclick = async () => {
       if (!confirm('Удалить «' + server.name + '» из панели?')) return;

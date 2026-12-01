@@ -4,11 +4,16 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { metrics } = require('./ssh.cjs');
 const { manageVpn } = require('./vpn.cjs');
+const { attachTerminals } = require('./terminal.cjs');
 
 const assets = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
-  '/style.css': ['style.css', 'text/css; charset=utf-8']
+  '/style.css': ['style.css', 'text/css; charset=utf-8'],
+  '/terminal.js': ['terminal.js', 'text/javascript; charset=utf-8'],
+  '/xterm.js': [require.resolve('@xterm/xterm'), 'text/javascript; charset=utf-8'],
+  '/xterm-fit.js': [require.resolve('@xterm/addon-fit'), 'text/javascript; charset=utf-8'],
+  '/xterm.css': [require.resolve('@xterm/xterm/css/xterm.css'), 'text/css; charset=utf-8']
 };
 const SESSION_AGE = 12 * 60 * 60 * 1000;
 
@@ -92,6 +97,10 @@ function start({ directory, host = '127.0.0.1', port = 0, origin, password, loca
 
   const cookieName = local ? 'vps_session' : '__Host-vps_session';
 
+  function sessionCookie(req) {
+    return (req.headers.cookie || '').split(/;\s*/).find(item => item.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
+  }
+
   async function handler(req, res) {
     const reply = (code, value) => {
       res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -100,10 +109,11 @@ function start({ directory, host = '127.0.0.1', port = 0, origin, password, loca
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    const terminalOrigin = origin?.replace(/^http/, 'ws') || '';
+    res.setHeader('Content-Security-Policy', `default-src 'self'; connect-src 'self' ${terminalOrigin}; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
     const url = new URL(req.url, 'http://localhost');
     const route = url.pathname;
-    const cookie = (req.headers.cookie || '').split(/;\s*/).find(item => item.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
+    const cookie = sessionCookie(req);
     const setCookie = (value, age) => res.setHeader('Set-Cookie',
       `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${local ? '' : '; Secure'}`);
 
@@ -122,7 +132,7 @@ function start({ directory, host = '127.0.0.1', port = 0, origin, password, loca
     if (req.method === 'GET' && Object.hasOwn(assets, route)) {
       const [file, type] = assets[route];
       res.writeHead(200, { 'Content-Type': type });
-      return res.end(fs.readFileSync(path.join(__dirname, 'public', file)));
+      return res.end(fs.readFileSync(path.isAbsolute(file) ? file : path.join(__dirname, 'public', file)));
     }
     if (req.method !== 'GET' && req.headers.origin !== origin) return reply(403, { error: 'Источник запроса не разрешён.' });
     if (req.method === 'GET' && route === '/api/session') return reply(200, { authorized: authorized(cookie), local });
@@ -149,11 +159,13 @@ function start({ directory, host = '127.0.0.1', port = 0, origin, password, loca
       nextPasswordChange = Date.now() + 1000;
       if (!passwordMatches(currentPassword)) return reply(422, { error: 'Текущий пароль неверен.' });
       savePassword(newPassword);
+      closeTerminals(() => true);
       issueSession();
       return reply(200, {});
     }
     if (req.method === 'POST' && route === '/api/logout' && !local) {
       setCookie('', 0);
+      closeTerminals(target => target.cookie === cookie);
       return reply(200, {});
     }
     if (req.method === 'GET' && route === '/api/servers') {
@@ -176,6 +188,7 @@ function start({ directory, host = '127.0.0.1', port = 0, origin, password, loca
     if (server && req.method === 'DELETE' && !match[2]) {
       save(servers.filter(item => item.id !== server.id));
       statuses.delete(server.id);
+      closeTerminals(target => target.server.id === server.id);
       return reply(200, {});
     }
     if (server && match[2] === '/vpn' && req.method === 'POST') {
@@ -211,6 +224,18 @@ function start({ directory, host = '127.0.0.1', port = 0, origin, password, loca
     res.writeHead(error.status || 500, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ error: error.status ? error.message : 'Внутренняя ошибка контроллера.' }));
   }));
+
+  const closeTerminals = attachTerminals(listener, {
+    authorized,
+    getTarget(req) {
+      if (req.headers.origin !== origin || (local && req.headers.host !== new URL(origin).host)) return null;
+      const cookie = sessionCookie(req);
+      if (!authorized(cookie)) return null;
+      const match = req.url.match(/^\/api\/servers\/([a-f0-9-]+)\/terminal$/);
+      const server = match && servers.find(item => item.id === match[1]);
+      return server ? { cookie, server, credentials: unseal(server.secret) } : null;
+    }
+  });
 
   return new Promise((resolve, reject) => {
     listener.once('error', reject);

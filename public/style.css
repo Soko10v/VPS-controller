@@ -106,3 +106,9 @@ input, select, textarea {
 .vpn-actions, .card .actions { flex-wrap: wrap; }
 .top { flex-wrap: wrap; }
 #settings-success { color: var(--accent); }
+
+#terminal-dialog { width: min(1050px, calc(100vw - 20px)); }
+#terminal-status { color: var(--muted); margin: 8px 0; }
+#terminal-screen { height: min(57dvh, 590px); padding: 8px; background: #0e151d; }
+#terminal-screen .terminal { height: 100%; }
+#terminal-keys { margin-top: 12px; flex-wrap: wrap; gap: 7px; }

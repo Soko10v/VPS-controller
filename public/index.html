@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>VPS Controller</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/xterm.css">
+  <script src="/xterm.js" defer></script>
+  <script src="/xterm-fit.js" defer></script>
+  <script src="/terminal.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -46,6 +50,22 @@
     <p id="boot-error" class="error" role="alert"></p>
   </main>
 
+  <dialog id="terminal-dialog">
+    <div class="dialog-heading">
+      <h2 id="terminal-title">Терминал</h2>
+      <button type="button" class="secondary" id="terminal-close" aria-label="Закрыть терминал">×</button>
+    </div>
+    <p id="terminal-status" role="status"></p>
+    <div id="terminal-screen"></div>
+    <div id="terminal-keys" class="actions" aria-label="Клавиши терминала">
+      <button type="button" class="secondary" data-key="esc">Esc</button>
+      <button type="button" class="secondary" data-key="tab">Tab</button>
+      <button type="button" class="secondary" data-key="up" aria-label="Вверх">↑</button>
+      <button type="button" class="secondary" data-key="down" aria-label="Вниз">↓</button>
+      <button type="button" class="secondary" data-key="interrupt">Ctrl+C</button>
+      <button type="button" class="secondary" data-key="enter">Enter</button>
+    </div>
+  </dialog>
   <dialog id="settings-dialog">
     <form id="settings-form">
       <div class="dialog-heading">
@@ -139,6 +159,7 @@
       <div class="actions">
         <button class="secondary check">Проверить</button>
         <button class="secondary vpn">VPN</button>
+        <button class="secondary ssh-terminal">Терминал</button>
         <button class="danger remove">Удалить</button>
       </div>
     </article>

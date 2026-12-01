@@ -18,7 +18,6 @@ function execute(server, credentials, command, { input, limit = 4096, timeoutMs 
   const { Client } = require('ssh2');
   return new Promise((resolve, reject) => {
     const client = new Client();
-    let fingerprint;
     let settled = false;
     const timeout = setTimeout(() => finish(new Error('Операция SSH заняла слишком много времени.')), timeoutMs);
 
@@ -51,25 +50,29 @@ function execute(server, credentials, command, { input, limit = 4096, timeoutMs 
     });
 
     try {
-      client.connect({
-        host: server.host,
-        port: server.port,
-        username: server.username,
-        ...credentials,
-        readyTimeout: 8000,
-        hostVerifier(key) {
-          fingerprint = 'SHA256:' + createHash('sha256').update(key).digest('base64').replace(/=+$/, '');
-          if (!server.fingerprint || server.fingerprint !== fingerprint) {
-            finish(Object.assign(new Error('Сверьте отпечаток SSH-ключа сервера.'), { fingerprint }));
-            return false;
-          }
-          return true;
-        }
-      });
+      client.connect(connectionOptions(server, credentials, fingerprint => {
+        finish(Object.assign(new Error('Сверьте отпечаток SSH-ключа сервера.'), { fingerprint }));
+      }));
     } catch {
       finish(new Error('Проверьте формат SSH-ключа и его парольную фразу.'));
     }
   });
+}
+
+function connectionOptions(server, credentials, onHostMismatch = () => {}) {
+  return {
+    ...credentials,
+    host: server.host,
+    port: server.port,
+    username: server.username,
+    readyTimeout: 8000,
+    hostVerifier(key) {
+      const fingerprint = 'SHA256:' + createHash('sha256').update(key).digest('base64').replace(/=+$/, '');
+      if (server.fingerprint === fingerprint) return true;
+      onHostMismatch(fingerprint);
+      return false;
+    }
+  };
 }
 
 async function metrics(server, credentials) {
@@ -81,4 +84,4 @@ async function metrics(server, credentials) {
   return { cpu: values[0], memory: values[1], disk: values[2], checkedAt: new Date().toISOString() };
 }
 
-module.exports = { metrics, execute };
+module.exports = { metrics, execute, connectionOptions };

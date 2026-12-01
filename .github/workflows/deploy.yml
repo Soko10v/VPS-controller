@@ -49,12 +49,12 @@ jobs:
           trap cleanup EXIT
 
           cp Dockerfile .dockerignore Caddyfile compose.yaml package.json package-lock.json \
-            server.cjs ssh.cjs vpn.cjs vpn.py web.cjs "$deploy_tmp"
+            server.cjs ssh.cjs terminal.cjs vpn.cjs vpn.py web.cjs "$deploy_tmp"
           cp -R public "$deploy_tmp"
           printf 'VPS_DOMAIN=%s\nVPS_ADMIN_PASSWORD=%s\n' "$VPS_DOMAIN" "$VPS_ADMIN_PASSWORD" > "$deploy_tmp/.env"
           chmod 600 "$deploy_tmp/.env"
           tar --directory="$deploy_tmp" -czf - Dockerfile .dockerignore Caddyfile compose.yaml \
-            package.json package-lock.json server.cjs ssh.cjs vpn.cjs vpn.py web.cjs public .env |
+            package.json package-lock.json server.cjs ssh.cjs terminal.cjs vpn.cjs vpn.py web.cjs public .env |
             ssh "${ssh_options[@]}" "$target" "umask 077; tar -xzf - -C '$remote_dir'"
 
           ssh "${ssh_options[@]}" "$target" "umask 077; mkdir -p ~/vps-controller-deploy && \
