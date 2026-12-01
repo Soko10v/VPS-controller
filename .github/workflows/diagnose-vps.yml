@@ -34,7 +34,9 @@ jobs:
           ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
             -i "$ssh_dir/key" "$VPS_USER@$VPS_HOST" \
-            'cd /opt/vps-controller &&
-             docker compose -p vps-controller ps -a &&
-             docker compose -p vps-controller logs --tail=25 controller &&
-             docker compose -p vps-controller logs --tail=5 caddy'
+            'systemctl list-units --type=service --all --no-pager --no-legend | grep -Ei "xray|x-ui|3x-ui|wireguard|wg-quick" || true
+             ps -eo comm= | grep -E "^(xray|xray-linux-amd64|x-ui|3x-ui)$" || true
+             command -v xray || true
+             for file in /usr/local/etc/xray/config.json /etc/xray/config.json /usr/local/x-ui/bin/config.json; do
+               if test -f "$file"; then printf "%s\n" "$file"; fi
+             done'
