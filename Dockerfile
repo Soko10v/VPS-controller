@@ -4,6 +4,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev --ignore-scripts && mkdir /data && chown node:node /data
 COPY server.cjs ssh.cjs web.cjs ./
 COPY public ./public
+RUN chmod a+r server.cjs ssh.cjs web.cjs && chmod -R a+rX public
 USER node
 ENV VPS_DATA=/data VPS_HOST=0.0.0.0
 CMD ["node", "web.cjs"]
