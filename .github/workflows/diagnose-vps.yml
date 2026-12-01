@@ -1,4 +1,5 @@
 name: Diagnose existing VPS installation
+run-name: VPS controller health and container logs
 on:
   workflow_dispatch:
   push:
