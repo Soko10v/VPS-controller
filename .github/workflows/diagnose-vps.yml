@@ -33,15 +33,8 @@ jobs:
           printf '%s\n' "$VPS_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
           ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
-            -i "$ssh_dir/key" "$VPS_USER@$VPS_HOST" 'cd /opt/vps-controller &&
-              sed -i "s/^RUN chmod a+r server/RUN chmod a+r package.json package-lock.json server/" Dockerfile &&
-              docker compose -p vps-controller up -d --build --no-deps controller'
-          ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
             -i "$ssh_dir/key" "$VPS_USER@$VPS_HOST" \
             'cd /opt/vps-controller &&
              docker compose -p vps-controller ps -a &&
              docker compose -p vps-controller logs --tail=25 controller &&
              docker compose -p vps-controller logs --tail=5 caddy'
-          curl -fsS --retry 5 --retry-all-errors --retry-delay 3 --max-time 8 \
-            https://78-17-44-196.sslip.io:10443/api/session | jq -e '.local == false and .authorized == false'
