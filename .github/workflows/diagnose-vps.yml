@@ -1,0 +1,39 @@
+name: Diagnose existing VPS installation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/diagnose-vps.yml']
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    if: ${{ vars.VPS_HOST != '' && vars.VPS_KNOWN_HOSTS != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      VPS_HOST: ${{ vars.VPS_HOST }}
+      VPS_USER: ${{ vars.VPS_USER || 'root' }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ vars.VPS_KNOWN_HOSTS }}
+    steps:
+      - name: Read service status and recent logs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $VPS_HOST =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ $VPS_USER =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ -n $VPS_SSH_KEY ]]
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+            -i "$ssh_dir/key" "$VPS_USER@$VPS_HOST" \
+            'cd /opt/vps-controller &&
+             docker compose -p vps-controller ps -a &&
+             docker compose -p vps-controller logs --tail=25 controller &&
+             docker compose -p vps-controller logs --tail=5 caddy'
