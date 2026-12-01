@@ -8,6 +8,7 @@ const { attachTerminals } = require('./terminal.cjs');
 
 const assets = {
   '/': ['index.html', 'text/html; charset=utf-8'],
+  '/vpn': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/terminal.js': ['terminal.js', 'text/javascript; charset=utf-8'],

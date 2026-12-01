@@ -3,6 +3,7 @@ const dialog = byId('add-dialog');
 const form = byId('add-form');
 const fields = form.elements;
 const checking = new Set();
+const onVpnPage = location.pathname === '/vpn';
 let fingerprint;
 let servers = [];
 let refreshing = false;
@@ -25,14 +26,22 @@ async function start() {
   byId('logout').hidden = local || !authorized;
   byId('settings').hidden = local || !authorized;
   byId('login').hidden = authorized || local;
-  byId('dashboard').hidden = !authorized;
-  if (authorized) await load();
-  else if (local) byId('boot-error').textContent = 'Сессия истекла. Перезапустите приложение.';
+  byId('main-nav').hidden = !authorized;
+  byId('dashboard').hidden = !authorized || onVpnPage;
+  byId('vpn-page').hidden = !authorized || !onVpnPage;
+  if (authorized) {
+    byId(onVpnPage ? 'nav-vpn' : 'nav-servers').setAttribute('aria-current', 'page');
+    await load();
+    if (onVpnPage) await loadVpnPage();
+  } else {
+    clearVpnProfile();
+  }
+  if (!authorized && local) byId('boot-error').textContent = 'Сессия истекла. Перезапустите приложение.';
 }
 
 async function load() {
   servers = await api('/api/servers');
-  render();
+  if (!onVpnPage) render();
 }
 
 function render() {
@@ -57,7 +66,7 @@ function render() {
     check.disabled = checking.has(server.id);
     check.onclick = () => checkServers([server.id]);
     card.querySelector('.ssh-terminal').onclick = () => openTerminal(server);
-    card.querySelector('.vpn').onclick = () => openVpn(server);
+    card.querySelector('.vpn').onclick = () => location.assign(vpnUrl(server.id));
     card.querySelector('.remove').onclick = async () => {
       if (!confirm('Удалить «' + server.name + '» из панели?')) return;
       try {
@@ -230,9 +239,7 @@ byId('remote-form').onsubmit = async event => {
   }
 };
 
-start().catch(error => { byId('boot-error').textContent = error.message; });
-
-const vpnDialog = byId('vpn-dialog');
+const vpnWorkspace = byId('vpn-workspace');
 let vpnServer;
 let vpnBusy = false;
 
@@ -244,13 +251,18 @@ async function vpnOperation(operation) {
   if (vpnBusy) return;
   vpnBusy = true;
   byId('vpn-error').textContent = '';
-  vpnDialog.inert = true;
+  vpnWorkspace.inert = true;
+  vpnWorkspace.setAttribute('aria-busy', 'true');
+  byId('vpn-server').disabled = true;
   try {
     await operation();
   } catch (error) {
-    byId('vpn-error').textContent = error.message;
+    if (error.status === 401) dashboardError(error);
+    else byId('vpn-error').textContent = error.message;
   } finally {
-    vpnDialog.inert = false;
+    vpnWorkspace.inert = false;
+    vpnWorkspace.removeAttribute('aria-busy');
+    byId('vpn-server').disabled = false;
     vpnBusy = false;
   }
 }
@@ -337,28 +349,47 @@ async function refreshVpn() {
   }));
 }
 
-function openVpn(server) {
-  vpnServer = server;
-  byId('vpn-title').textContent = 'VPN · ' + server.name;
-  byId('vpn-info').textContent = 'Читаем список служб…';
-  byId('vpn-instances').replaceChildren();
-  byId('vpn-issued').hidden = true;
-  byId('vpn-uri').value = '';
-  vpnDialog.showModal();
-  return vpnOperation(refreshVpn);
+function vpnUrl(id) {
+  return '/vpn?' + new URLSearchParams({ server: id });
 }
 
-byId('vpn-close').onclick = () => vpnDialog.close();
-vpnDialog.onclose = () => {
+function clearVpnProfile() {
   byId('vpn-issued').hidden = true;
   byId('vpn-uri').value = '';
-};
-vpnDialog.oncancel = event => { if (vpnBusy) event.preventDefault(); };
+}
+
+async function loadVpnPage() {
+  const selector = byId('vpn-server');
+  selector.replaceChildren(...servers.map(server =>
+    new Option(server.name + ' · ' + server.host, server.id)));
+  const selected = new URLSearchParams(location.search).get('server');
+  vpnServer = servers.find(server => server.id === selected) || servers[0];
+  byId('vpn-empty').hidden = !!vpnServer;
+  byId('vpn-workspace').hidden = !vpnServer;
+  selector.closest('label').hidden = !vpnServer;
+  clearVpnProfile();
+  if (!vpnServer) return;
+  selector.value = vpnServer.id;
+  if (selected !== vpnServer.id) history.replaceState(null, '', vpnUrl(vpnServer.id));
+  byId('vpn-info').textContent = 'Читаем список служб…';
+  await vpnOperation(async () => {
+    try {
+      await refreshVpn();
+    } finally {
+      if (byId('vpn-info').textContent === 'Читаем список служб…') byId('vpn-info').textContent = '';
+    }
+  });
+}
+
+byId('vpn-server').onchange = event => location.assign(vpnUrl(event.currentTarget.value));
+byId('vpn-refresh').onclick = () => vpnOperation(refreshVpn);
+window.addEventListener('pagehide', clearVpnProfile);
 byId('vpn-create').onsubmit = event => {
   event.preventDefault();
-  const { port, protocol, target } = Object.fromEntries(new FormData(event.currentTarget));
+  const { port, protocol, target, routing } = Object.fromEntries(new FormData(event.currentTarget));
+  const mode = protocol === 'wireguard' ? routing : protocol;
   return vpnOperation(async () => {
-    await vpnRequest({ action: 'create', port: Number(port), protocol, target });
+    await vpnRequest({ action: 'create', port: Number(port), protocol: mode, target });
     await refreshVpn();
     byId('vpn-info').textContent = 'Инстанс запущен. Добавьте профиль для устройства.';
   });
@@ -410,6 +441,8 @@ function updateVpnForm() {
   const reality = vpnProtocol.value === 'reality';
   const form = byId('vpn-create');
   form.elements.target.disabled = !reality;
+  form.elements.routing.disabled = reality;
+  byId('vpn-routing-field').hidden = reality;
   byId('vpn-target-field').hidden = !reality;
   byId('vpn-port-label').textContent = reality ? 'TCP-порт' : 'UDP-порт';
   form.elements.port.value = reality ? 11443 : 51820;
@@ -429,3 +462,5 @@ byId('vpn-copy').onclick = async () => {
     field.select();
   }
 };
+
+start().catch(error => { byId('boot-error').textContent = error.message; });

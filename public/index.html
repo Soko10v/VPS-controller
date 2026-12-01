@@ -14,6 +14,10 @@
 <body>
   <header class="top">
     <div class="brand"><span class="mark" aria-hidden="true">▤</span> VPS Controller</div>
+    <nav id="main-nav" class="main-nav" aria-label="Разделы панели" hidden>
+      <a id="nav-servers" href="/">Серверы</a>
+      <a id="nav-vpn" href="/vpn">VPN</a>
+    </nav>
     <div class="top-actions">
       <button id="remote" class="secondary" hidden>Открыть веб-панель</button>
       <span id="mode"></span>
@@ -45,6 +49,58 @@
         <h2>Добавьте первый сервер</h2>
         <p>Укажите SSH-доступ к Linux VPS, чтобы проверить подключение и увидеть нагрузку.</p>
         <button id="empty-add" class="secondary">Добавить VPS</button>
+      </div>
+    </section>
+    <section id="vpn-page" hidden>
+      <div class="heading vpn-heading">
+        <div><h1>VPN</h1><p>Инстансы и доступ устройств</p></div>
+        <label class="vpn-server-label">Сервер
+          <select id="vpn-server"></select>
+        </label>
+      </div>
+      <div id="vpn-empty" class="panel empty" hidden>
+        <h2>Сначала добавьте VPS</h2>
+        <p>Для настройки VPN нужен сервер с сохранённым SSH-доступом.</p>
+        <a href="/" class="secondary page-link">К серверам</a>
+      </div>
+      <p id="vpn-error" class="error" role="alert"></p>
+      <p id="vpn-info" role="status"></p>
+      <div id="vpn-workspace" class="vpn-layout" hidden>
+        <div class="vpn-list">
+          <div class="card-heading">
+            <h2>Инстансы</h2>
+            <button type="button" class="secondary" id="vpn-refresh">Обновить</button>
+          </div>
+          <div id="vpn-issued" class="panel vpn-section" hidden>
+            <label for="vpn-uri">Ссылка VLESS для импорта в клиент</label>
+            <input id="vpn-uri" readonly spellcheck="false">
+            <button type="button" class="secondary" id="vpn-copy">Скопировать</button>
+          </div>
+          <div id="vpn-instances"></div>
+        </div>
+        <section class="panel vpn-section vpn-create-panel">
+          <h2>Новый VPN-инстанс</h2>
+          <form id="vpn-create">
+            <label>Протокол
+              <select name="protocol" id="vpn-protocol">
+                <option value="reality">Xray VLESS + REALITY</option>
+                <option value="wireguard">WireGuard</option>
+              </select>
+            </label>
+            <label id="vpn-routing-field" hidden>Маршрутизация
+              <select name="routing" disabled>
+                <option value="wireguard">Весь трафик</option>
+                <option value="split">Только доступ к VPS</option>
+              </select>
+            </label>
+            <label id="vpn-target-field">Внешний HTTPS-сайт для REALITY
+              <input name="target" maxlength="253" placeholder="site.example.com" autocapitalize="none" spellcheck="false" required>
+            </label>
+            <label><span id="vpn-port-label">TCP-порт</span><input name="port" type="number" min="1024" max="65535" value="11443" required></label>
+            <p id="vpn-create-help"></p>
+            <button class="primary">Создать инстанс</button>
+          </form>
+        </section>
       </div>
     </section>
     <p id="boot-error" class="error" role="alert"></p>
@@ -118,40 +174,8 @@
       <button class="primary">Открыть</button>
     </form>
   </dialog>
-  <dialog id="vpn-dialog">
-    <div class="dialog-heading">
-      <h2 id="vpn-title">VPN</h2>
-      <button type="button" class="secondary" id="vpn-close" aria-label="Закрыть">×</button>
-    </div>
-    <p id="vpn-error" class="error" role="alert"></p>
-    <p id="vpn-info" role="status"></p>
-    <div id="vpn-issued" class="vpn-section" hidden>
-      <label for="vpn-uri">Ссылка VLESS для импорта в клиент</label>
-      <input id="vpn-uri" readonly spellcheck="false">
-      <button type="button" class="secondary" id="vpn-copy">Скопировать</button>
-    </div>
-    <div id="vpn-instances"></div>
-    <section class="vpn-section">
-      <h3>Новый VPN-инстанс</h3>
-      <p id="vpn-create-help"></p>
-      <form id="vpn-create">
-        <label>Протокол
-          <select name="protocol" id="vpn-protocol">
-            <option value="reality">Xray VLESS + REALITY</option>
-            <option value="wireguard">WireGuard · весь трафик</option>
-            <option value="split">WireGuard · доступ к VPS</option>
-          </select>
-        </label>
-        <label id="vpn-target-field">Внешний HTTPS-сайт для REALITY
-          <input name="target" maxlength="253" placeholder="site.example.com" autocapitalize="none" spellcheck="false" required>
-        </label>
-        <label><span id="vpn-port-label">TCP-порт</span><input name="port" type="number" min="1024" max="65535" value="11443" required></label>
-        <button class="primary">Создать инстанс</button>
-      </form>
-    </section>
-  </dialog>
   <template id="vpn-instance">
-    <article class="vpn-section">
+    <article class="panel vpn-section">
       <div class="card-heading"><h3></h3><span class="status"></span></div>
       <div class="actions vpn-actions"></div>
       <ul class="vpn-peers" hidden></ul>

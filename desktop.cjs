@@ -12,7 +12,8 @@ else {
     isolated.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
 
     ipcMain.handle('open-remote', (event, address) => {
-      if (event.senderFrame?.url !== backend.origin + '/' || typeof address !== 'string') {
+      const frame = URL.parse(event.senderFrame?.url || '');
+      if (frame?.origin !== backend.origin || !['/', '/vpn'].includes(frame.pathname) || typeof address !== 'string') {
         throw new Error('Запрос отклонён.');
       }
       const url = new URL(address);
